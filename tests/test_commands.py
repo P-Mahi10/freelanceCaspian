@@ -38,31 +38,34 @@ def _seed_clients(db_path: str):
     return c1, c2
 
 
-def test_list_send_reply_history_and_bounds(tmp_path):
+def test_list_view_reply_history_and_bounds(tmp_path):
     db_path = str(tmp_path / "relay.db")
     store.init_db(db_path)
     _seed_clients(db_path)
     comm = StubCommClient()
 
     list_text = handle_owner_command("list", comm, db_path)
-    assert "1." in list_text
-    assert "2." in list_text
+    assert '1. A\n   email\n   Last: "Hello A"' in list_text
+    assert '2. B\n   telegram' in list_text
 
-    out_of_range = handle_owner_command("send 99", comm, db_path)
+    out_of_range = handle_owner_command("view 99", comm, db_path)
     assert "out of range" in out_of_range.lower()
     assert len(comm.sent) == 0
 
-    send_ok = handle_owner_command("send 1", comm, db_path)
-    assert "Sent draft" in send_ok
-    assert len(comm.sent) == 1
-    assert comm.sent[0]["conversation_id"] == "conv-a"
-    assert comm.sent[0]["text"] == "Draft for A"
+    view_text = handle_owner_command("view 1", comm, db_path)
+    assert "Client 1: A" in view_text
+    assert "Channel: email" in view_text
+    assert "Address: a@example.com" in view_text
+    assert "Last incoming: Hello A" in view_text
+    assert "Last AI reply: Draft for A" in view_text
+    assert "- in: Hello A" in view_text
+    assert "- out: Reply A" in view_text
 
     reply_ok = handle_owner_command("reply 2 Custom override", comm, db_path)
     assert "custom reply" in reply_ok.lower()
-    assert len(comm.sent) == 2
-    assert comm.sent[1]["conversation_id"] == "conv-b"
-    assert comm.sent[1]["text"] == "Custom override"
+    assert len(comm.sent) == 1
+    assert comm.sent[0]["conversation_id"] == "conv-b"
+    assert comm.sent[0]["text"] == "Custom override"
 
     history_text = handle_owner_command("history 1", comm, db_path)
     assert "History for client 1" in history_text

@@ -67,6 +67,7 @@ def init_db(db_path: str) -> None:
                     display_name TEXT,
                     last_message_text TEXT,
                     last_draft_text TEXT,
+                    last_error TEXT,
                     created_at TEXT NOT NULL,
                     UNIQUE(channel, address)
                 )
@@ -84,6 +85,9 @@ def init_db(db_path: str) -> None:
                 )
                 """
             )
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(clients)")}
+            if "last_error" not in columns:
+                conn.execute("ALTER TABLE clients ADD COLUMN last_error TEXT")
             conn.commit()
     except sqlite3.Error:
         logger.exception("Failed to initialize Relay database")
@@ -239,7 +243,7 @@ def get_client(db_path: str, client_id: str) -> dict[str, Any] | None:
             row = conn.execute(
                 """
                 SELECT id, channel, address, conversation_id, display_name,
-                       last_message_text, last_draft_text, created_at
+                       last_message_text, last_draft_text, last_error, created_at
                 FROM clients
                 WHERE id = ?
                 """,
@@ -280,15 +284,16 @@ def update_client_draft(
     db_path: str,
     client_id: str,
     draft: str,
+    error: str | None = None,
 ) -> bool:
     try:
         with closing(_connect(db_path)) as conn:
             conn.execute(
                 """
-                UPDATE clients SET last_draft_text = ?
+                UPDATE clients SET last_draft_text = ?, last_error = ?
                 WHERE id = ?
                 """,
-                (draft, client_id),
+                (draft, error, client_id),
             )
             conn.commit()
             return True

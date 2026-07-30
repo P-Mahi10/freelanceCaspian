@@ -14,14 +14,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class DraftReply:
-    """A draft for owner review, or an explanation of why one is unavailable."""
+    """A generated reply, or an explanation of why generation failed."""
 
     draft: str
     error: str | None = None
 
 
 class RelayLLM:
-    """Generate one plain-text draft; Relay always requires owner approval."""
+    """Generate one plain-text draft for automatic client delivery."""
 
     def __init__(
         self,

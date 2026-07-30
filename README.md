@@ -1,26 +1,30 @@
 # Relay
 
-Relay is a human-in-the-loop communications assistant for freelancers. It uses Caspian for Email and Telegram, Gemini only to draft replies, and SQLite to retain clients and conversation history.
+Relay is an AI communications assistant for freelancers that automatically responds to clients while maintaining a complete conversation history for the owner.
 
-Relay never automatically replies to clients. Every client message is acknowledged, drafted, and sent to the owner for review.
+It uses Caspian to receive and send Email and Telegram messages, Gemini to draft professional replies, and SQLite to persist clients and conversations.
 
-## Flow
+## Workflow
 
-1. The owner sends the configured `OWNER_CLAIM_CODE`.
-2. Relay responds: `Ownership claimed successfully. Relay is ready. Type 'help' to see available commands.`
-3. A client message is stored and receives: `Thanks! I'll get back to you shortly.`
-4. Relay proactively sends the owner the client name, channel, original message, draft, and review commands.
-5. The owner sends `send <n>` to deliver the stored draft, or `reply <n> <text>` to send an edited message.
+1. The owner claims Relay with `OWNER_CLAIM_CODE`.
+2. A client sends a message through Email or Telegram.
+3. Relay stores the client and incoming message.
+4. Gemini generates a reply and Relay sends it directly to the client.
+5. Relay stores the outgoing response. The owner can inspect it later.
+
+If Gemini is unavailable, Relay stores the incoming message and sends the client a short fallback message instead of crashing.
 
 ## Owner commands
 
 ```
 help
 list
+view <n>
 history <n>
-send <n>
 reply <n> <text>
 ```
+
+`list` displays each client with their channel and latest incoming message. `view <n>` displays the client details, latest incoming message, latest AI response, and the last ten messages. `reply <n> <text>` remains available for manual follow-up.
 
 ## Setup
 
@@ -33,7 +37,7 @@ RELAY_EMAIL_USERNAME=relay
 TELEGRAM_BOT_TOKEN=...
 ```
 
-Install the project dependencies, then run:
+Install the dependencies, then run:
 
 ```
 python -m relay.agent
