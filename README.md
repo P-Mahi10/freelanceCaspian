@@ -8,39 +8,48 @@ Freelancers often manage client conversations across email, messaging apps, and 
 
 ## Features
 
-- Email support
-- Telegram support
-- Caspian SDK integration for unified communications
-- Gemini AI-generated replies
-- SQLite client and conversation history
-- Editable freelancer profile for more representative replies
-- Conversation inspection with owner commands
-- Multi-channel architecture ready for additional connectors
+- Multi-channel messaging via Caspian (Email & Telegram)
+- - AI-generated responses powered by an LLM (Google Gemini)
+- Persistent SQLite conversation history
+- Customizable freelancer profile
+- Owner commands for viewing conversations
+- Extensible architecture for additional communication channels
+
 
 ## Architecture
 
 ```text
-Client
-  ↓
-Caspian
-  ↓
-Relay
-  ↓
-Gemini
-  ↓
-Client
-  ↓
-SQLite
+             Email / Telegram
+                    │
+                    ▼
+              Caspian SDK
+                    │
+                    ▼
+                  Relay
+          ┌─────────┴─────────┐
+          ▼                   ▼
+         LLM                SQLite
+          │                   │
+          └─────────┬─────────┘
+                    ▼
+              Client Response
 ```
 
-Relay stores the incoming message, uses Gemini with the freelancer profile and prior conversation context, sends the generated response, and stores the outgoing message.
+
+
+## Why Caspian?
+
+Relay uses Caspian as the communication layer, allowing the same application logic to work across Email and Telegram through a single `on_message` handler. This avoids writing platform-specific integrations while making it easy to support additional channels in the future.
 
 ## Installation
 
 ```bash
-git clone <your-repository-url>
-cd relay
+git clone https://github.com/P-Mahi10/freelanceCaspian.git
+cd freelanceCaspian
+
 pip install -e .[dev]
+
+cp .env.example .env
 ```
 
 Create a `.env` file from `.env.example`, then start Relay:
@@ -88,10 +97,11 @@ Send these commands from the claimed owner account.
 
 ## Technologies
 
-- Python
-- Gemini
+- Python 3.11
+- Google Gemini API
 - Caspian SDK
 - SQLite
+- Pytest
 
 ## Future Improvements
 
