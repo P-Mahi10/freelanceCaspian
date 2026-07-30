@@ -1,6 +1,6 @@
 # Relay
 
-Relay is an AI communications assistant for freelancers that automatically responds to clients while maintaining a complete conversation history for the owner.
+Relay is a multi-channel AI communications assistant for freelancers built on the Caspian SDK. It automatically manages conversations across email and Telegram using a single communication layer while maintaining persistent conversation history and customizable owner profiles.
 
 ## Problem
 
