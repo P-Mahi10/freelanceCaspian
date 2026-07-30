@@ -1,12 +1,11 @@
-"""LLM drafting wrapper for Relay."""
+"""Gemini-powered reply drafting for Relay."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 import logging
-import re
-from typing import Any
+import time
+from typing import Any, Callable
 
 from google import genai
 
@@ -15,119 +14,64 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class DraftReply:
+    """A draft for owner review, or an explanation of why one is unavailable."""
+
     draft: str
-    confidence: float
-    reason: str
+    error: str | None = None
 
 
 class RelayLLM:
-    """Generate draft replies for owner approval.
+    """Generate one plain-text draft; Relay always requires owner approval."""
 
-    The model is asked for strict JSON output, but parsing is defensive so an
-    imperfect model response cannot crash message handling.
-    """
-
-    def __init__(self, model: str = "gemini-2.5-flash", client: Any | None = None) -> None:
+    def __init__(
+        self,
+        model: str = "gemini-2.5-flash",
+        client: Any | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
+        max_retries: int = 3,
+    ) -> None:
         self._model = model
         self._client = client or genai.Client()
+        self._sleep_fn = sleep_fn
+        self._max_retries = max_retries
 
     def draft_reply(self, client_history: list[dict[str, Any]], new_message: str) -> DraftReply:
         prompt = self._build_prompt(client_history, new_message)
-        try:
-            response = self._client.models.generate_content(
-                model=self._model,
-                contents=prompt,
-            )
-            raw_text = (getattr(response, "text", "") or "").strip()
-        except Exception as exc:
-            logger.exception("Gemini draft generation failed")
-            return DraftReply(
-                draft="I am unable to draft a response right now.",
-                confidence=0.0,
-                reason=f"LLM call failed: {exc}",
-            )
+        last_error: Exception | None = None
 
-        parsed = self._parse_response(raw_text)
-        if parsed is None:
-            fallback_text = raw_text if raw_text else "I am unable to draft a response right now."
-            return DraftReply(draft=fallback_text, confidence=0.0, reason="Malformed model JSON output")
-        return parsed
+        for attempt in range(self._max_retries + 1):
+            try:
+                response = self._client.models.generate_content(model=self._model, contents=prompt)
+                draft = (getattr(response, "text", "") or "").strip()
+                if draft:
+                    return DraftReply(draft=draft)
+                return DraftReply(draft="Draft unavailable: Gemini returned an empty response.", error="empty_response")
+            except Exception as exc:
+                last_error = exc
+                if attempt < self._max_retries and self._is_retryable_exception(exc):
+                    self._sleep_fn(0.5 * (2**attempt))
+                    continue
+                logger.exception("Gemini draft generation failed")
+                break
 
-    def _build_prompt(self, client_history: list[dict[str, Any]], new_message: str) -> str:
-        history_lines: list[str] = []
-        for item in client_history:
-            direction = str(item.get("direction", "")).strip()
-            text = str(item.get("text", "")).strip()
-            history_lines.append(f"{direction}: {text}")
+        explanation = f"Draft unavailable: Gemini failed ({last_error})." if last_error else "Draft unavailable: Gemini failed."
+        return DraftReply(draft=explanation, error=str(last_error) if last_error else "gemini_unavailable")
 
-        history_block = "\n".join(history_lines) if history_lines else "(no prior history)"
-
+    @staticmethod
+    def _build_prompt(client_history: list[dict[str, Any]], new_message: str) -> str:
+        history = "\n".join(
+            f"{item.get('direction', '')}: {str(item.get('text', '')).strip()}" for item in client_history
+        ) or "(no prior history)"
         return (
-            "You are drafting a concise professional client reply for a human operator.\n"
-            "Return ONLY a JSON object with exactly these keys:\n"
-            "draft (string), confidence (number between 0 and 1), reason (string).\n"
-            "No markdown, no code fences, no extra text.\n\n"
-            f"Client history:\n{history_block}\n\n"
-            f"New client message:\n{new_message}\n"
+            "Draft a concise, helpful reply to this freelance client.\n"
+            "This is only a draft for the freelancer to approve. Do not claim that it was sent.\n"
+            "Return only the reply text; no JSON, labels, analysis, or markdown.\n\n"
+            f"Conversation history:\n{history}\n\nNew client message:\n{new_message}"
         )
 
-    def _parse_response(self, raw_text: str) -> DraftReply | None:
-        if not raw_text:
-            return None
-
-        cleaned = self._strip_code_fences(raw_text)
-        json_payload = self._extract_json_object(cleaned)
-        if json_payload is None:
-            return None
-
-        try:
-            obj = json.loads(json_payload)
-        except json.JSONDecodeError:
-            return None
-
-        if not isinstance(obj, dict):
-            return None
-
-        draft = str(obj.get("draft", "")).strip()
-        reason = str(obj.get("reason", "")).strip()
-
-        confidence_raw = obj.get("confidence", 0.0)
-        try:
-            confidence = float(confidence_raw)
-        except (TypeError, ValueError):
-            confidence = 0.0
-
-        confidence = max(0.0, min(1.0, confidence))
-
-        if not draft:
-            draft = "I am unable to draft a response right now."
-        if not reason:
-            reason = "No reason provided"
-
-        return DraftReply(draft=draft, confidence=confidence, reason=reason)
-
     @staticmethod
-    def _strip_code_fences(text: str) -> str:
-        stripped = text.strip()
-        if stripped.startswith("```"):
-            stripped = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", stripped)
-            stripped = re.sub(r"\s*```$", "", stripped)
-        return stripped.strip()
-
-    @staticmethod
-    def _extract_json_object(text: str) -> str | None:
-        start = text.find("{")
-        if start == -1:
-            return None
-
-        depth = 0
-        for idx in range(start, len(text)):
-            char = text[idx]
-            if char == "{":
-                depth += 1
-            elif char == "}":
-                depth -= 1
-                if depth == 0:
-                    return text[start : idx + 1]
-
-        return None
+    def _is_retryable_exception(exc: Exception) -> bool:
+        message = f"{type(exc).__name__}: {exc}".lower()
+        if any(token in message for token in ("invalid api key", "unauthorized", "permission denied", "forbidden", "bad request")):
+            return False
+        return any(token in message for token in ("503", "timeout", "temporarily unavailable", "429", "quota", "rate limit", "connection"))

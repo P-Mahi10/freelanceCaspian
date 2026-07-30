@@ -70,3 +70,12 @@ def test_get_client_by_index_bounds(tmp_path):
     assert store.get_client_by_index(db_path, 1)["id"] == c1["id"]
     assert store.get_client_by_index(db_path, 2)["id"] == c2["id"]
     assert store.get_client_by_index(db_path, 3) is None
+
+
+def test_owner_conversation_id_can_be_updated(tmp_path):
+    db_path = str(tmp_path / "relay.db")
+    store.init_db(db_path)
+    store.claim_owner(db_path, "email", "owner@example.com", "old-conversation")
+
+    assert store.update_owner_conversation_id(db_path, "new-conversation") is True
+    assert store.get_owner(db_path)["conversation_id"] == "new-conversation"

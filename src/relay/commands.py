@@ -60,9 +60,7 @@ def _list_clients_text(db_path: str) -> str:
         last_msg = (client.get("last_message_text") or "").replace("\n", " ").strip()
         if len(last_msg) > 90:
             last_msg = f"{last_msg[:87]}..."
-        confidence = client.get("last_confidence")
-        conf_text = f"{float(confidence):.2f}" if confidence is not None else "n/a"
-        lines.append(f"{idx}. {name} [{channel}] last='{last_msg or '-'}' conf={conf_text}")
+        lines.append(f"{idx}. {name} [{channel}] last='{last_msg or '-'}'")
     return "\n".join(lines)
 
 

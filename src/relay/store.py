@@ -32,6 +32,16 @@ def _row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     return dict(row)
 
 
+def _client_select_sql() -> str:
+    return (
+        """
+        SELECT id, channel, address, conversation_id, display_name,
+               last_message_text, last_draft_text, created_at
+        FROM clients
+        """
+    )
+
+
 def init_db(db_path: str) -> None:
     """Create required tables if they do not exist."""
     try:
@@ -57,8 +67,6 @@ def init_db(db_path: str) -> None:
                     display_name TEXT,
                     last_message_text TEXT,
                     last_draft_text TEXT,
-                    last_confidence REAL,
-                    last_reason TEXT,
                     created_at TEXT NOT NULL,
                     UNIQUE(channel, address)
                 )
@@ -146,9 +154,8 @@ def get_or_create_client(
         with closing(_connect(db_path)) as conn:
             existing = conn.execute(
                 """
-                SELECT id, channel, address, conversation_id, display_name,
-                       last_message_text, last_draft_text, last_confidence,
-                       last_reason, created_at
+                  SELECT id, channel, address, conversation_id, display_name,
+                      last_message_text, last_draft_text, created_at
                 FROM clients
                 WHERE channel = ? AND address = ?
                 """,
@@ -167,9 +174,8 @@ def get_or_create_client(
                 conn.commit()
                 refreshed = conn.execute(
                     """
-                    SELECT id, channel, address, conversation_id, display_name,
-                           last_message_text, last_draft_text, last_confidence,
-                           last_reason, created_at
+                      SELECT id, channel, address, conversation_id, display_name,
+                          last_message_text, last_draft_text, created_at
                     FROM clients
                     WHERE id = ?
                     """,
@@ -183,10 +189,9 @@ def get_or_create_client(
                 """
                 INSERT INTO clients (
                     id, channel, address, conversation_id, display_name,
-                    last_message_text, last_draft_text, last_confidence,
-                    last_reason, created_at
+                    last_message_text, last_draft_text, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     client_id,
@@ -196,8 +201,6 @@ def get_or_create_client(
                     display_name,
                     None,
                     None,
-                    None,
-                    None,
                     created_at,
                 ),
             )
@@ -205,9 +208,8 @@ def get_or_create_client(
 
             created = conn.execute(
                 """
-                SELECT id, channel, address, conversation_id, display_name,
-                       last_message_text, last_draft_text, last_confidence,
-                       last_reason, created_at
+                  SELECT id, channel, address, conversation_id, display_name,
+                      last_message_text, last_draft_text, created_at
                 FROM clients
                 WHERE id = ?
                 """,
@@ -223,13 +225,7 @@ def list_clients(db_path: str) -> list[dict[str, Any]]:
     try:
         with closing(_connect(db_path)) as conn:
             rows = conn.execute(
-                """
-                SELECT id, channel, address, conversation_id, display_name,
-                       last_message_text, last_draft_text, last_confidence,
-                       last_reason, created_at
-                FROM clients
-                ORDER BY created_at ASC, id ASC
-                """
+                _client_select_sql() + " ORDER BY created_at ASC, id ASC"
             ).fetchall()
             return [dict(row) for row in rows]
     except sqlite3.Error:
@@ -243,8 +239,7 @@ def get_client(db_path: str, client_id: str) -> dict[str, Any] | None:
             row = conn.execute(
                 """
                 SELECT id, channel, address, conversation_id, display_name,
-                       last_message_text, last_draft_text, last_confidence,
-                       last_reason, created_at
+                       last_message_text, last_draft_text, created_at
                 FROM clients
                 WHERE id = ?
                 """,
@@ -268,28 +263,46 @@ def get_client_by_index(db_path: str, index: int) -> dict[str, Any] | None:
     return clients[zero_based]
 
 
+def update_owner_conversation_id(db_path: str, conversation_id: str) -> bool:
+    """Keep the proactive-notification destination current."""
+    try:
+        with closing(_connect(db_path)) as conn:
+            conn.execute("UPDATE owner SET conversation_id = ?", (conversation_id,))
+            conn.commit()
+            return True
+    except sqlite3.Error:
+        logger.exception("Failed to update owner conversation_id")
+        return False
+
+
+
 def update_client_draft(
     db_path: str,
     client_id: str,
     draft: str,
-    confidence: float,
-    reason: str,
 ) -> bool:
     try:
         with closing(_connect(db_path)) as conn:
             conn.execute(
                 """
-                UPDATE clients
-                SET last_draft_text = ?, last_confidence = ?, last_reason = ?
+                UPDATE clients SET last_draft_text = ?
                 WHERE id = ?
                 """,
-                (draft, confidence, reason, client_id),
+                (draft, client_id),
             )
             conn.commit()
             return True
     except sqlite3.Error:
         logger.exception("Failed to update client draft")
         return False
+
+
+def get_client_index(db_path: str, client_id: str) -> int | None:
+    """Return the stable 1-based client number used by owner commands."""
+    for index, client in enumerate(list_clients(db_path), start=1):
+        if client["id"] == client_id:
+            return index
+    return None
 
 
 def log_message(db_path: str, client_id: str, direction: str, text: str) -> bool:

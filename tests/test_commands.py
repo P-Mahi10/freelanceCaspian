@@ -31,8 +31,8 @@ def _seed_clients(db_path: str):
         conversation_id="conv-b",
         display_name="B",
     )
-    store.update_client_draft(db_path, c1["id"], "Draft for A", 0.9, "good")
-    store.update_client_draft(db_path, c2["id"], "Draft for B", 0.6, "ok")
+    store.update_client_draft(db_path, c1["id"], "Draft for A")
+    store.update_client_draft(db_path, c2["id"], "Draft for B")
     store.log_message(db_path, c1["id"], "in", "Hello A")
     store.log_message(db_path, c1["id"], "out", "Reply A")
     return c1, c2

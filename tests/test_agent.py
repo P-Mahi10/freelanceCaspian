@@ -1,159 +1,53 @@
-from dataclasses import dataclass
-
 from caspian_sdk import Message
 
-from relay.agent import RelayAgent
+from relay import store
+from relay.agent import CLAIM_SUCCESS, CLIENT_ACKNOWLEDGEMENT, RelayAgent
 from relay.config import Settings
 from relay.llm import DraftReply
-from relay import store
 
 
 class StubCommClient:
-    def __init__(self):
-        self.sent: list[dict] = []
-        self.replies: list[dict] = []
-
-    def send_message(self, conversation_id, text=None, blocks=None):
-        self.sent.append({"conversation_id": conversation_id, "text": text, "blocks": blocks})
-
-    def reply(self, message_id, text=None, html=None, blocks=None, media=None):
-        self.replies.append(
-            {
-                "message_id": message_id,
-                "text": text,
-                "html": html,
-                "blocks": blocks,
-                "media": media,
-            }
-        )
-        return {"ok": True}
+    def __init__(self): self.sent, self.replies = [], []
+    def send_message(self, conversation_id, text=None, blocks=None): self.sent.append({"conversation_id": conversation_id, "text": text, "blocks": blocks})
+    def reply(self, message_id, text=None, **kwargs): self.replies.append({"message_id": message_id, "text": text})
 
 
 class StubLLM:
-    def draft_reply(self, client_history, new_message):
-        return DraftReply(draft="Proposed reply", confidence=0.77, reason="Reasonable tone")
+    def __init__(self, result): self.result = result
+    def draft_reply(self, history, message): return self.result
 
 
-def _message(
-    *,
-    msg_id: str,
-    channel: str,
-    sender: dict,
-    text: str,
-    conversation_id: str,
-    comm: StubCommClient,
-) -> Message:
-    return Message(
-        id=msg_id,
-        conversation_id=conversation_id,
-        connection_id="conn-1",
-        customer_id="cust-1",
-        agent_id="agent-1",
-        channel=channel,
-        sender=sender,
-        subject=None,
-        text=text,
-        html=None,
-        _client=comm,
-    )
+def _settings(db_path): return Settings("", "gemini-2.5-flash", "relay", "", "CLAIM-123", db_path)
+def _message(msg_id, channel, address, name, text, conversation_id, comm):
+    return Message(id=msg_id, conversation_id=conversation_id, connection_id="c", customer_id="c", agent_id="a", channel=channel, sender={"address": address, "name": name}, subject=None, text=text, html=None, _client=comm)
 
 
-def _build_settings(db_path: str) -> Settings:
-    return Settings(
-        gemini_api_key="",
-        llm_model="gemini-2.5-flash",
-        email_username="relay",
-        telegram_bot_token="",
-        owner_claim_code="CLAIM-123",
-        db_path=db_path,
-    )
-
-
-def test_owner_claim_flow(tmp_path):
-    db_path = str(tmp_path / "relay.db")
+def test_claim_then_mandatory_review_flow(tmp_path):
+    db_path, comm = str(tmp_path / "relay.db"), StubCommClient()
     store.init_db(db_path)
+    agent = RelayAgent(comm, StubLLM(DraftReply("Hi! Thanks for reaching out.")), _settings(db_path))
+    agent.handle_message(_message("1", "email", "owner@example.com", "Owner", "CLAIM-123", "owner-conv", comm))
+    assert comm.replies[-1]["text"] == CLAIM_SUCCESS
 
-    comm = StubCommClient()
-    agent = RelayAgent(comm_client=comm, llm=StubLLM(), settings=_build_settings(db_path))
-
-    before = _message(
-        msg_id="m1",
-        channel="email",
-        sender={"address": "owner@example.com", "name": "Owner"},
-        text="hello",
-        conversation_id="owner-conv",
-        comm=comm,
-    )
-    agent.handle_message(before)
-    assert "not set up yet" in comm.replies[-1]["text"].lower()
-
-    claim = _message(
-        msg_id="m2",
-        channel="email",
-        sender={"address": "owner@example.com", "name": "Owner"},
-        text="CLAIM-123",
-        conversation_id="owner-conv",
-        comm=comm,
-    )
-    agent.handle_message(claim)
-    assert "claimed" in comm.replies[-1]["text"].lower()
-    owner = store.get_owner(db_path)
-    assert owner is not None
-    assert owner["address"] == "owner@example.com"
-
-
-def test_client_relay_flow(tmp_path):
-    db_path = str(tmp_path / "relay.db")
-    store.init_db(db_path)
-    store.claim_owner(db_path, "email", "owner@example.com", "owner-conv")
-
-    comm = StubCommClient()
-    agent = RelayAgent(comm_client=comm, llm=StubLLM(), settings=_build_settings(db_path))
-
-    client_msg = _message(
-        msg_id="m3",
-        channel="telegram",
-        sender={"address": "client1", "name": "Client One"},
-        text="Can you share pricing?",
-        conversation_id="client-conv",
-        comm=comm,
-    )
-    agent.handle_message(client_msg)
-
-    assert "get back to you shortly" in comm.replies[-1]["text"].lower()
-    assert len(comm.sent) == 1
+    agent.handle_message(_message("2", "telegram", "client", "Client", "Hi", "client-conv", comm))
+    assert comm.replies[-1]["text"] == CLIENT_ACKNOWLEDGEMENT
     assert comm.sent[0]["conversation_id"] == "owner-conv"
+    assert "Client: Client" in comm.sent[0]["text"]
+    assert "Channel: telegram" in comm.sent[0]["text"]
+    assert "Original message:\nHi" in comm.sent[0]["text"]
+    assert "AI draft:\nHi! Thanks for reaching out." in comm.sent[0]["text"]
     assert "send 1" in comm.sent[0]["text"]
+    assert "reply 1 <text>" in comm.sent[0]["text"]
+
+    agent.handle_message(_message("3", "email", "owner@example.com", "Owner", "send 1", "owner-conv", comm))
+    assert comm.sent[-1]["conversation_id"] == "client-conv"
+    assert comm.sent[-1]["text"] == "Hi! Thanks for reaching out."
 
 
-def test_owner_command_dispatch_flow(tmp_path):
-    db_path = str(tmp_path / "relay.db")
-    store.init_db(db_path)
-    store.claim_owner(db_path, "email", "owner@example.com", "owner-conv")
-
-    client, _ = store.get_or_create_client(
-        db_path,
-        channel="telegram",
-        address="client2",
-        conversation_id="client-conv-2",
-        display_name="Client Two",
-    )
-    store.update_client_draft(db_path, client["id"], "Stored draft", 0.9, "good")
-
-    comm = StubCommClient()
-    agent = RelayAgent(comm_client=comm, llm=StubLLM(), settings=_build_settings(db_path))
-
-    owner_msg = _message(
-        msg_id="m4",
-        channel="email",
-        sender={"address": "owner@example.com", "name": "Owner"},
-        text="send 1",
-        conversation_id="owner-conv",
-        comm=comm,
-    )
-    agent.handle_message(owner_msg)
-
-    assert "sent draft" in comm.replies[-1]["text"].lower()
-    assert len(comm.sent) == 1
-    assert comm.sent[0]["conversation_id"] == "client-conv-2"
-    assert comm.sent[0]["text"] == "Stored draft"
+def test_llm_failure_still_acknowledges_and_notifies_owner(tmp_path):
+    db_path, comm = str(tmp_path / "relay.db"), StubCommClient()
+    store.init_db(db_path); store.claim_owner(db_path, "email", "owner@example.com", "owner-conv")
+    agent = RelayAgent(comm, StubLLM(DraftReply("Draft unavailable: Gemini failed (timeout).", "timeout")), _settings(db_path))
+    agent.handle_message(_message("1", "email", "client@example.com", "Client", "Hi", "client-conv", comm))
+    assert comm.replies[-1]["text"] == CLIENT_ACKNOWLEDGEMENT
+    assert "Draft unavailable" in comm.sent[0]["text"]
