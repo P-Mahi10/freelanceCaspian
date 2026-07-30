@@ -21,11 +21,38 @@ def handle_owner_command(command_text: str, comm_client: Any, db_path: str) -> s
     if verb == "view": return _view_client_text(parts, db_path)
     if verb == "history": return _history_text(parts, db_path)
     if verb == "reply": return _reply_custom(text, parts, comm_client, db_path)
+    if verb == "profile": return _profile_text(db_path)
+    if verb == "set": return _set_profile(parts, db_path)
     return "Unknown command. Type 'help' to see available commands."
 
 
 def _help_text() -> str:
-    return "Owner commands:\nhelp\nlist\nview <n>\nhistory <n>\nreply <n> <text>"
+    return (
+        "Owner commands:\nhelp\nlist\nview <n>\nhistory <n>\nreply <n> <text>\n"
+        "profile\nset business <text>\nset services <text>\nset tone <text>\nset portfolio <text>"
+    )
+
+
+def _profile_text(db_path: str) -> str:
+    profile = store.get_profile(db_path)
+    return (
+        f"Business:\n{profile.business}\n\n"
+        f"Services:\n{profile.services}\n\n"
+        f"Tone:\n{profile.tone}\n\n"
+        f"Portfolio:\n{profile.portfolio}"
+    )
+
+
+def _set_profile(parts: list[str], db_path: str) -> str:
+    if len(parts) < 3 or parts[1].lower() not in {"business", "services", "tone", "portfolio"}:
+        return "Usage: set <business|services|tone|portfolio> <text>"
+    field = parts[1].lower()
+    value = " ".join(parts[2:]).strip()
+    if not value:
+        return "Profile value cannot be empty."
+    if not store.update_profile(db_path, field, value):
+        return "Failed to update profile. Please try again."
+    return f"{field.capitalize()} updated successfully."
 
 
 def _list_clients_text(db_path: str) -> str:

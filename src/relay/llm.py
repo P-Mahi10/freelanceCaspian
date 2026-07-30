@@ -9,6 +9,8 @@ from typing import Any, Callable
 
 from google import genai
 
+from .profile import Profile
+
 logger = logging.getLogger(__name__)
 
 
@@ -35,8 +37,8 @@ class RelayLLM:
         self._sleep_fn = sleep_fn
         self._max_retries = max_retries
 
-    def draft_reply(self, client_history: list[dict[str, Any]], new_message: str) -> DraftReply:
-        prompt = self._build_prompt(client_history, new_message)
+    def draft_reply(self, client_history: list[dict[str, Any]], new_message: str, profile: Profile) -> DraftReply:
+        prompt = self._build_prompt(client_history, new_message, profile)
         last_error: Exception | None = None
 
         for attempt in range(self._max_retries + 1):
@@ -58,15 +60,20 @@ class RelayLLM:
         return DraftReply(draft=explanation, error=str(last_error) if last_error else "gemini_unavailable")
 
     @staticmethod
-    def _build_prompt(client_history: list[dict[str, Any]], new_message: str) -> str:
+    def _build_prompt(client_history: list[dict[str, Any]], new_message: str, profile: Profile) -> str:
         history = "\n".join(
             f"{item.get('direction', '')}: {str(item.get('text', '')).strip()}" for item in client_history
         ) or "(no prior history)"
         return (
-            "Draft a concise, helpful reply to this freelance client.\n"
-            "This is only a draft for the freelancer to approve. Do not claim that it was sent.\n"
+            "You are replying on behalf of the following freelancer.\n\n"
+            f"Business:\n{profile.business}\n\n"
+            f"Services:\n{profile.services}\n\n"
+            f"Tone:\n{profile.tone}\n\n"
+            f"Portfolio:\n{profile.portfolio}\n\n"
+            "Reply professionally. Do not invent pricing. Do not promise deadlines. "
+            "Be consistent with the owner's profile.\n"
             "Return only the reply text; no JSON, labels, analysis, or markdown.\n\n"
-            f"Conversation history:\n{history}\n\nNew client message:\n{new_message}"
+            f"Conversation history:\n{history}\n\nActual client message:\n{new_message}"
         )
 
     @staticmethod

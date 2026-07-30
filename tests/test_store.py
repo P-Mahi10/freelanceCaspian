@@ -79,3 +79,12 @@ def test_owner_conversation_id_can_be_updated(tmp_path):
 
     assert store.update_owner_conversation_id(db_path, "new-conversation") is True
     assert store.get_owner(db_path)["conversation_id"] == "new-conversation"
+
+
+def test_profile_defaults_and_updates(tmp_path):
+    db_path = str(tmp_path / "relay.db")
+    store.init_db(db_path)
+
+    assert store.get_profile(db_path).business == "Service Provider"
+    assert store.update_profile(db_path, "tone", "Warm") is True
+    assert store.get_profile(db_path).tone == "Warm"

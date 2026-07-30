@@ -14,7 +14,7 @@ class StubCommClient:
 
 class StubLLM:
     def __init__(self, result): self.result = result
-    def draft_reply(self, history, message): return self.result
+    def draft_reply(self, history, message, profile): return self.result
 
 
 def _settings(path): return Settings("", "gemini-2.5-flash", "relay", "", "CLAIM-123", path)

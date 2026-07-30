@@ -70,3 +70,21 @@ def test_list_view_reply_history_and_bounds(tmp_path):
     history_text = handle_owner_command("history 1", comm, db_path)
     assert "History for client 1" in history_text
     assert "in:" in history_text
+
+
+def test_profile_commands(tmp_path):
+    db_path = str(tmp_path / "relay.db")
+    store.init_db(db_path)
+    comm = StubCommClient()
+
+    assert "Service Provider" in handle_owner_command("profile", comm, db_path)
+    assert handle_owner_command("set business AI & Full Stack Developer", comm, db_path) == "Business updated successfully."
+    assert handle_owner_command("set services AI agents, Web Development", comm, db_path) == "Services updated successfully."
+    assert handle_owner_command("set tone Friendly but professional", comm, db_path) == "Tone updated successfully."
+    assert handle_owner_command("set portfolio https://github.com/example", comm, db_path) == "Portfolio updated successfully."
+
+    profile = handle_owner_command("profile", comm, db_path)
+    assert "AI & Full Stack Developer" in profile
+    assert "AI agents, Web Development" in profile
+    assert "Friendly but professional" in profile
+    assert "https://github.com/example" in profile

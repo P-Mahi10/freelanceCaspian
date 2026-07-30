@@ -15,7 +15,12 @@ from .llm import RelayLLM
 
 logger = logging.getLogger(__name__)
 
-CLAIM_SUCCESS = "Ownership claimed successfully.\nRelay is ready.\nType 'help' to see available commands."
+CLAIM_SUCCESS = (
+    "Ownership claimed successfully.\n\n"
+    "Relay is ready.\n\n"
+    "Before handling clients you can customize your profile.\n\n"
+    "Type:\n\nprofile\n\nto view your profile\n\nor\n\nhelp\n\nto see all commands."
+)
 GENERATION_FAILURE_REPLY = "I'm sorry, I'm unable to respond right now. I'll get back to you soon."
 
 
@@ -73,7 +78,8 @@ class RelayAgent:
         else:
             logger.info("Conversation stored client_id=%s", client_id)
 
-        result = self.llm.draft_reply(store.get_history(self.settings.db_path, client_id, limit=20), text)
+        profile = store.get_profile(self.settings.db_path)
+        result = self.llm.draft_reply(store.get_history(self.settings.db_path, client_id, limit=20), text, profile)
         reply_text = result.draft if not result.error else GENERATION_FAILURE_REPLY
         if result.error:
             logger.error("Gemini draft generation failed client_id=%s error=%s", client_id, result.error)

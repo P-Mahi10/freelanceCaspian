@@ -13,6 +13,8 @@ import sqlite3
 from typing import Any
 from uuid import uuid4
 
+from .profile import Profile
+
 logger = logging.getLogger(__name__)
 
 
@@ -85,6 +87,24 @@ def init_db(db_path: str) -> None:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS profile (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    business TEXT NOT NULL,
+                    services TEXT NOT NULL,
+                    tone TEXT NOT NULL,
+                    portfolio TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO profile (id, business, services, tone, portfolio)
+                VALUES (1, ?, ?, ?, ?)
+                """,
+                ("Service Provider", "General freelance services", "Professional", "Not provided"),
+            )
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(clients)")}
             if "last_error" not in columns:
                 conn.execute("ALTER TABLE clients ADD COLUMN last_error TEXT")
@@ -144,6 +164,34 @@ def get_owner(db_path: str) -> dict[str, Any] | None:
     except sqlite3.Error:
         logger.exception("Failed to fetch owner")
         return None
+
+
+def get_profile(db_path: str) -> Profile:
+    """Return the saved freelancer profile, or defaults if storage is unavailable."""
+    default = Profile()
+    try:
+        with closing(_connect(db_path)) as conn:
+            row = conn.execute("SELECT business, services, tone, portfolio FROM profile WHERE id = 1").fetchone()
+            if row is None:
+                return default
+            return Profile(**dict(row))
+    except sqlite3.Error:
+        logger.exception("Failed to fetch freelancer profile")
+        return default
+
+
+def update_profile(db_path: str, field: str, value: str) -> bool:
+    """Update one validated profile field."""
+    if field not in {"business", "services", "tone", "portfolio"}:
+        raise ValueError(f"Unknown profile field: {field}")
+    try:
+        with closing(_connect(db_path)) as conn:
+            conn.execute(f"UPDATE profile SET {field} = ? WHERE id = 1", (value,))
+            conn.commit()
+            return True
+    except sqlite3.Error:
+        logger.exception("Failed to update freelancer profile field=%s", field)
+        return False
 
 
 def get_or_create_client(
